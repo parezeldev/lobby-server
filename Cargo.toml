@@ -1,0 +1,25 @@
+[package]
+name = "lobby-server"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Lobby codes and WebRTC introductions for multiplayer games"
+license = "MIT"
+publish = false
+
+[dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
+rand = "0.10.5"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+
+[dev-dependencies]
+futures-util = "0.3.34"
+tokio-tungstenite = "0.30"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
