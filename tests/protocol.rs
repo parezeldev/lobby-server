@@ -114,13 +114,21 @@ impl Player {
     }
 }
 
+async fn get(server: &Server, path: &str, authorization: &str) -> String {
+    let mut stream = TcpStream::connect(("127.0.0.1", server.port)).await.unwrap();
+    let request = format!(
+        "GET {path} HTTP/1.1\r\nHost: x\r\nAuthorization: {authorization}\r\nConnection: close\r\n\r\n"
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.unwrap();
+    answer
+}
+
 #[tokio::test]
 async fn answers_a_health_check() {
     let server = defaults().await;
-    let mut stream = TcpStream::connect(("127.0.0.1", server.port)).await.unwrap();
-    stream.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await.unwrap();
-    let mut answer = String::new();
-    stream.read_to_string(&mut answer).await.unwrap();
+    let answer = get(&server, "/", "").await;
     assert!(answer.starts_with("HTTP/1.1 200") && answer.ends_with("ok"), "{answer}");
 }
 
@@ -357,6 +365,47 @@ async fn lobbies_are_limited_per_game_and_in_all() {
     assert_eq!(third.ask(host.clone()).await["type"], "hosted");
     let mut fourth = Player::of(&server, "other", "a", "v1").await;
     assert_eq!(fourth.ask(host.clone()).await, error("busy"));
+}
+
+#[tokio::test]
+async fn keys_of_one_group_share_their_limit() {
+    let allowlist = Allowlist::parse(
+        r#"{"projects":[{"key":"a","max_lobbies":1,"group":"x"},{"key":"b","max_lobbies":1,"group":"x"},{"key":"c","max_lobbies":1,"group":"y"}]}"#,
+    )
+    .unwrap();
+    let server = start(Config::default(), allowlist).await;
+    let host = json!({ "type": "host" });
+    let mut a = Player::of(&server, "a", "", "v1").await;
+    assert_eq!(a.ask(host.clone()).await["type"], "hosted");
+    let mut b = Player::of(&server, "b", "", "v1").await;
+    assert_eq!(b.ask(host.clone()).await, error("limit"));
+    let mut c = Player::of(&server, "c", "", "v1").await;
+    assert_eq!(c.ask(host.clone()).await["type"], "hosted");
+    a.send(json!({ "type": "leave" })).await;
+    a.closed().await;
+    assert_eq!(b.ask(host).await["type"], "hosted");
+}
+
+#[tokio::test]
+async fn only_the_holder_of_the_token_sees_who_is_playing() {
+    let server = defaults().await;
+    assert!(get(&server, "/lobbies", "Bearer ").await.starts_with("HTTP/1.1 404"));
+    let config = Config { allowlist_token: Some("secret".into()), ..Config::default() };
+    let server = start(config, Allowlist::Everyone).await;
+    for wrong in ["", "secret", "Bearer", "Bearer secreT", "Bearer secret1"] {
+        assert!(get(&server, "/lobbies", wrong).await.starts_with("HTTP/1.1 401"), "{wrong}");
+    }
+    let (mut host, code) = Player::host(&server).await;
+    let _guest = Player::join(&server, &code, &mut host).await;
+    let answer = get(&server, "/lobbies", "Bearer secret").await;
+    let body: Value = serde_json::from_str(answer.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    assert_eq!(
+        body,
+        json!({ "lobbies": [{
+            "key": "game", "environment": "production", "version": "v1",
+            "players": 2, "max_players": 8, "open_seconds": 0,
+        }] })
+    );
 }
 
 #[tokio::test]

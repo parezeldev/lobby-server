@@ -79,6 +79,7 @@ struct Code {
 
 struct Lobby {
     code: Code,
+    group: Option<String>,
     version: String,
     max_players: usize,
     host: Client,
@@ -167,7 +168,14 @@ impl Hub {
         if state.lobbies.len() >= self.config.max_lobbies {
             return Err("busy");
         }
-        let open = state.lobbies.values().filter(|lobby| lobby.code.key == game.key).count();
+        let open = state
+            .lobbies
+            .values()
+            .filter(|lobby| match &limits.group {
+                Some(_) => lobby.group == limits.group,
+                None => lobby.code.key == game.key,
+            })
+            .count();
         if open >= limits.max_lobbies.unwrap_or(self.config.max_lobbies_per_key) {
             return Err("limit");
         }
@@ -197,6 +205,7 @@ impl Hub {
             lobby,
             Lobby {
                 code,
+                group: limits.group,
                 version: game.version.clone(),
                 max_players: max_players as usize,
                 host: client.clone(),
@@ -335,6 +344,22 @@ impl Hub {
 
     pub fn open_lobbies(&self) -> usize {
         self.state().lobbies.len()
+    }
+
+    /// The open lobbies, for whoever runs the games. Without their codes, which let people in.
+    pub fn open(&self) -> Vec<Value> {
+        let state = self.state();
+        let lobbies = state.lobbies.values().map(|lobby| {
+            json!({
+                "key": lobby.code.key,
+                "environment": lobby.code.environment,
+                "version": lobby.version,
+                "players": 1 + lobby.guests.len(),
+                "max_players": lobby.max_players,
+                "open_seconds": lobby.opened.elapsed().as_secs(),
+            })
+        });
+        lobbies.collect()
     }
 
     pub fn totals(&self) -> Totals {
