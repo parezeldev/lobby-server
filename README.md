@@ -45,15 +45,25 @@ choose the address they count under.
 ### The allowlist
 
 ```json
-{ "projects": [{ "key": "my-game" }, { "key": "another", "max_lobbies": 10, "max_players": 4 }] }
+{ "projects": [{ "key": "my-game" }, { "key": "another", "max_lobbies": 10, "max_players": 4, "group": "studio" }] }
 ```
 
-The limits are optional and replace the server's own for that key. A removed key can open and
+The limits are optional and replace the server's own for that key. Keys with the same `group`
+count their open lobbies together, so give each of them the same `max_lobbies`. A removed key can open and
 join no more lobbies; ones already open go on. When the list cannot be read again the last
 one stays in use. At the start, an unreadable file stops the server, while an address that
 does not answer leaves it serving no key until it does.
 
 A key is not a secret: it ships inside the game. The limits are what contain abuse of it.
+
+### Who is playing
+
+With `LOBBY_ALLOWLIST_TOKEN` set, `GET /lobbies` with `Authorization: Bearer <token>` lists the
+open lobbies, for a dashboard. It has no codes and nothing about the players.
+
+```json
+{ "lobbies": [{ "key": "my-game", "environment": "production", "version": "v1.2.0", "players": 3, "max_players": 4, "open_seconds": 1500 }] }
+```
 
 ## What it records
 

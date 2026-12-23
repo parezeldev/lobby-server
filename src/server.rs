@@ -36,7 +36,7 @@ pub async fn serve(listener: TcpListener, hub: Arc<Hub>) -> std::io::Result<()> 
     if let Some(source) = hub.config.allowlist.clone() {
         tokio::spawn(refresh(hub.clone(), source));
     }
-    let app = Router::new().route("/", get(open)).with_state(hub);
+    let app = Router::new().route("/", get(open)).route("/lobbies", get(lobbies)).with_state(hub);
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await
 }
 
@@ -92,6 +92,29 @@ async fn open(
         .on_upgrade(move |socket| async move {
             Session::new(guard).run(socket).await;
         })
+}
+
+/// Who is playing now, for the holder of the allowlist's token. Without a token there is no
+/// such page.
+async fn lobbies(State(hub): State<Arc<Hub>>, headers: HeaderMap) -> Response {
+    let Some(token) = &hub.config.allowlist_token else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let given = headers.get("authorization").map(|value| value.as_bytes()).unwrap_or_default();
+    if !same(given, format!("Bearer {token}").as_bytes()) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    (
+        [("content-type", "application/json"), ("cache-control", "no-store")],
+        json!({ "lobbies": hub.open() }).to_string(),
+    )
+        .into_response()
+}
+
+/// Compares in a time that does not tell how much of a guess was right.
+fn same(given: &[u8], expected: &[u8]) -> bool {
+    given.len() == expected.len()
+        && given.iter().zip(expected).fold(0, |difference, (a, b)| difference | (a ^ b)) == 0
 }
 
 /// The address the nearest proxy added: the last one. Earlier ones are the client's word.
